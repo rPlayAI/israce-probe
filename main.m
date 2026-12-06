@@ -337,8 +337,9 @@ static void loadResumeInfo(void) {
   NSString *p = [gDoc stringByAppendingPathComponent:@"israce.ndjson"];
   NSData *d = [NSData dataWithContentsOfFile:p];
   if (!d) return;
-  NSArray *ls = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-  if (!ls) return;
+  NSString *str = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+  if (!str) return;
+  NSArray *ls = [str componentsSeparatedByString:@"\n"];
   for (NSString *line in ls) {
     if (line.length == 0) continue;
     NSRange rb = [line rangeOfString:@"\",\"ph\":\"begin\""];
