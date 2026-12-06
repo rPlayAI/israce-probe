@@ -307,6 +307,7 @@ static int runReclaim(int iter, int nth) {
   CKPT(@"pre-spray");
   //int spray = spraySurfaces(256, iter % 2); // reclaim: frees the 128 groom survivors first, then refills; vary=1 mixes sizes
   // Call our new mach_msg spray instead of IOSurface spray
+  freeSpray();
   spray_fake_objects(256, 0x4141414141414141, 0x4242424242424242);
   int spray = 1; // Just to satisfy the return check
   CKPT(@"reclaim-sprayed");
