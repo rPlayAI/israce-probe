@@ -305,7 +305,8 @@ static int runReclaim(int iter, int nth) {
   usleep(100 + (iter % 60) * 30);
   IOServiceClose(c);             // free point
   gOps++;
-  static const int kDelaysUs[8] = { 0, 1000, 3000, 8000, 20000, 50000, 120000, 300000 };
+  //static const int kDelaysUs[8] = { 0, 1000, 3000, 8000, 20000, 50000, 120000, 300000 };
+  static const int kDelaysUs[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
   int dly = kDelaysUs[iter % 8];
   CKPT(@"freed");
   noteEvent(@"dly", [NSString stringWithFormat:@",\"us\":%d", dly]);
@@ -314,7 +315,7 @@ static int runReclaim(int iter, int nth) {
   // int spray = spraySurfaces(256, iter % 2); // reclaim: frees the 128 groom survivors first, then refills; vary=1 mixes sizes
   // Call our new mach_msg spray instead of IOSurface spray
   freeSpray();
-  spray_fake_objects(256, 0x4141414141414141, 0x4242424242424242);
+  spray_fake_objects(2048, 0x4141414141414141, 0x4242424242424242);
   int spray = 1; // Just to satisfy the return check
   CKPT(@"reclaim-sprayed");
   gRun = 0;
